@@ -1,0 +1,237 @@
+--- a/crates/fm1-live/src/panel.rs
++++ b/crates/fm1-live/src/panel.rs
+@@ -48,16 +48,75 @@
+ ];
+ pub const POT: (f32, f32, f32) = (110.0, 135.0, 44.0);
+ 
++#[derive(Clone, Copy)]
++struct Layout {
++    w: usize,
++    h: usize,
++}
++
++impl Layout {
++    const fn new(w: usize, h: usize) -> Self { Self { w, h } }
++    fn extra_w(self) -> usize { self.w - W }
++    fn extra_h(self) -> usize { self.h - H }
++    fn screen_dx(self) -> f32 { (self.extra_w() / 2) as f32 }
++    fn top_dy(self) -> usize { self.extra_h() / 2 }
++    fn lcd_x(self) -> usize { LCD_X + self.extra_w() / 2 }
++    fn lcd_y(self) -> usize { LCD_Y + self.top_dy() }
++    fn keyboard_y(self) -> f32 { 562.0 + self.extra_h() as f32 }
++}
++
++thread_local! {
++    static LAYOUT: std::cell::Cell<Layout> = const { std::cell::Cell::new(Layout::new(W, H)) };
++}
++
++/// Set the panel's canvas size. The size only grows past the design size: extra width
++/// spreads the right controls and keyboard, extra height moves the keyboard down.
++pub fn resize(w: usize, h: usize) {
++    LAYOUT.with(|l| l.set(Layout::new(w.max(W), h.max(H))));
++}
++
++pub fn width() -> usize {
++    LAYOUT.with(|l| l.get().w)
++}
++
++pub fn height() -> usize {
++    LAYOUT.with(|l| l.get().h)
++}
++
++fn layout() -> Layout {
++    LAYOUT.with(|l| l.get())
++}
++
++fn encs() -> [(&'static str, u8, f32, f32, f32); 7] {
++    let l = layout();
++    let dx = l.extra_w() as f32;
++    let dy = l.top_dy() as f32;
++    let mut encs = ENCS;
++    for enc in encs.iter_mut() {
++        enc.3 += dy;
++    }
++    for enc in encs.iter_mut().skip(3) {
++        enc.2 += dx;
++    }
++    encs
++}
++
++fn pot() -> (f32, f32, f32) {
++    (POT.0, POT.1 + layout().top_dy() as f32, POT.2)
++}
++
+ /// Buttons: (label, matrix id, x, y, w, h).
+ pub fn buttons() -> Vec<(&'static str, u8, usize, usize, usize, usize)> {
+-    let mut v = vec![("OCT-", 0, 62, 398, 112, 44), ("OCT+", 1, 186, 398, 112, 44)];
++    let l = layout();
++    let (dx, dy) = (l.extra_w(), l.top_dy());
++    let mut v = vec![("OCT-", 0, 62, 398 + dy, 112, 44), ("OCT+", 1, 186, 398 + dy, 112, 44)];
+     let rows: [[(&str, u8); 6]; 2] = [
+         [("FX", 2), ("SCL", 3), ("ENV", 4), ("LFO", 5), ("EDIT", 6), ("GLO", 7)],
+         [("HOME", 8), ("SAVE", 9), ("ARP", 10), ("SEQ", 11), ("PLAY", 12), ("REC", 13)],
+     ];
+     for (r, row) in rows.iter().enumerate() {
+         for (i, (name, id)) in row.iter().enumerate() {
+-            v.push((*name, *id, 906 + i * 58, 232 + r * 76, 50, 64));
++            v.push((*name, *id, 906 + i * 58 + dx, 232 + r * 76 + dy, 50, 64));
+         }
+     }
+     v
+@@ -65,18 +124,24 @@
+ 
+ /// Note keys: (matrix id, x, y, w, h, black).
+ pub fn keys() -> Vec<(u8, usize, usize, usize, usize, bool)> {
+-    let (kw, gap, x0) = (62usize, 11usize, 61usize);
++    const X0: usize = 61;
++    const DESIGN_SPAN: f32 = 1157.0;
++    let l = layout();
++    let span = (l.w - 2 * X0 - 1) as f32;
++    let kw = ((62.0 * span / DESIGN_SPAN).round() as usize).max(62);
++    let gap = (((span - 16.0 * kw as f32) / 15.0).round() as usize).max(11);
++    let y = l.extra_h();
+     let mut v = Vec::new();
+     // F3..G5: the white keys are F G A B C D E F G A B C D E F G
+     let whites = [0u8, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26];
+     for (i, n) in whites.iter().enumerate() {
+-        v.push((14 + n, x0 + i * (kw + gap), 680, kw, 106, false));
++        v.push((14 + n, X0 + i * (kw + gap), 680 + y, kw, 106, false));
+     }
+     // a black key sits over the gap after white key i
+     let blacks = [(1u8, 0usize), (3, 1), (5, 2), (8, 4), (10, 5), (13, 7), (15, 8), (17, 9), (20, 11), (22, 12), (25, 14)];
+     for (n, after) in blacks {
+-        let cx = x0 + (after + 1) * (kw + gap) - gap / 2;
+-        v.push((14 + n, cx - kw / 2, 574, kw, 94, true));
++        let cx = X0 + (after + 1) * (kw + gap) - gap / 2;
++        v.push((14 + n, cx - kw / 2, 574 + y, kw, 94, true));
+     }
+     v
+ }
+@@ -89,12 +154,13 @@
+ }
+ 
+ pub fn hit(x: f32, y: f32) -> Option<Ctl> {
+-    for (i, (_, _, cx, cy, r)) in ENCS.iter().enumerate() {
++    for (i, (_, _, cx, cy, r)) in encs().iter().enumerate() {
+         if (x - cx).powi(2) + (y - cy).powi(2) <= (r + 6.0).powi(2) {
+             return Some(Ctl::Enc(i));
+         }
+     }
+-    if (x - POT.0).powi(2) + (y - POT.1).powi(2) <= (POT.2 + 6.0).powi(2) {
++    let (px, py, pr) = pot();
++    if (x - px).powi(2) + (y - py).powi(2) <= (pr + 6.0).powi(2) {
+         return Some(Ctl::Pot);
+     }
+     let inside = |px: usize, py: usize, w: usize, h: usize| x >= px as f32 && x < (px + w) as f32 && y >= py as f32 && y < (py + h) as f32;
+@@ -229,24 +295,28 @@
+ 
+ /// `base`, with the body in other colours (the top and the bottom of its gradient).
+ pub fn base_with(body_top: u32, body_bot: u32) -> Vec<u32> {
+-    canvas(W);
+-    let mut b = vec![ROOM; W * H];
+-    rrect(&mut b, 14.0, 14.0, (W - 28) as f32, (H - 28) as f32, 30.0, body_top, body_bot);
++    let l = layout();
++    let dx = l.extra_w() as f32;
++    let dy = l.top_dy() as f32;
++    canvas(l.w);
++    let mut b = vec![ROOM; l.w * l.h];
++    rrect(&mut b, 14.0, 14.0, (l.w - 28) as f32, (l.h - 28) as f32, 30.0, body_top, body_bot);
+     // screen bezel
+-    rrect(&mut b, 352.0, 24.0, 516.0, 516.0, 22.0, 0x0e0e10, 0x0b0b0c);
++    rrect(&mut b, 352.0 + l.screen_dx(), 24.0 + dy, 516.0, 516.0, 22.0, 0x0e0e10, 0x0b0b0c);
+     // OCT tray, button tray, keyboard tray
+-    rrect(&mut b, 50.0, 388.0, 260.0, 64.0, 14.0, TRAY, TRAY);
+-    rrect(&mut b, 896.0, 222.0, 360.0, 160.0, 16.0, TRAY, TRAY);
+-    rrect(&mut b, 34.0, 562.0, 1212.0, 236.0, 26.0, 0x2f2f33, 0x27272a);
++    rrect(&mut b, 50.0, 388.0 + dy, 260.0, 64.0, 14.0, TRAY, TRAY);
++    rrect(&mut b, 896.0 + dx, 222.0 + dy, 360.0, 160.0, 16.0, TRAY, TRAY);
++    rrect(&mut b, 34.0, l.keyboard_y(), (l.w - 68) as f32, 236.0, 26.0, 0x2f2f33, 0x27272a);
+     // knob labels
+-    text(&mut b, POT.0, POT.1 - POT.2 - 24.0, "MASTER", 2, SILK);
+-    for (name, _, cx, cy, r) in ENCS.iter() {
++    let (px, py, pr) = pot();
++    text(&mut b, px, py - pr - 24.0, "MASTER", 2, SILK);
++    for (name, _, cx, cy, r) in encs().iter() {
+         text(&mut b, *cx, cy - r - 24.0, name, 2, SILK);
+     }
+     // PLAY / REC outlined, as on the panel
+-    rrect(&mut b, 1134.0, 302.0, 112.0, 72.0, 10.0, 0x3c6b43, 0x3c6b43);
+-    rrect(&mut b, 1136.0, 304.0, 108.0, 68.0, 9.0, TRAY, TRAY);
+-    text(&mut b, 640.0, 552.0 - 2.0, "FM-1  FELUCCA", 1, 0x8c8a85);
++    rrect(&mut b, 1134.0 + dx, 302.0 + dy, 112.0, 72.0, 10.0, 0x3c6b43, 0x3c6b43);
++    rrect(&mut b, 1136.0 + dx, 304.0 + dy, 108.0, 68.0, 9.0, TRAY, TRAY);
++    text(&mut b, l.w as f32 / 2.0, 552.0 - 2.0 + dy, "FM-1  FELUCCA", 1, 0x8c8a85);
+     b
+ }
+ 
+@@ -288,27 +358,31 @@
+ }
+ 
+ pub fn draw(buf: &mut [u32], base: &[u32], st: &State) {
+-    canvas(W);
++    let l = layout();
++    canvas(l.w);
+     buf.copy_from_slice(base);
+     // the LCD at 2x
++    let lcd_x = l.lcd_x();
++    let lcd_y = l.lcd_y();
+     for y in 0..240 {
+         for x in 0..240 {
+             let p = st.lcd[y * 240 + x] as u32;
+             let c = ((p >> 11) * 255 / 31) << 16 | (((p >> 5) & 63) * 255 / 63) << 8 | (p & 31) * 255 / 31;
+-            let o = (LCD_Y + 2 * y) * W + LCD_X + 2 * x;
++            let o = (lcd_y + 2 * y) * l.w + lcd_x + 2 * x;
+             buf[o] = c;
+             buf[o + 1] = c;
+-            buf[o + W] = c;
+-            buf[o + W + 1] = c;
++            buf[o + l.w] = c;
++            buf[o + l.w + 1] = c;
+         }
+     }
+     // knobs: encoders turn 18 degrees a click; the pot sweeps 270 degrees
+-    for (i, (_, _, cx, cy, r)) in ENCS.iter().enumerate() {
++    for (i, (_, _, cx, cy, r)) in encs().iter().enumerate() {
+         let glow = (st.turning[i] as f32 / 10.0).min(1.0);
+         knob(buf, *cx, *cy, *r, (st.enc_clicks[i] as f32 * 18.0).to_radians(), glow);
+     }
+     let pa = (-135.0 + 270.0 * st.pot as f32 / 1023.0).to_radians();
+-    knob(buf, POT.0, POT.1, POT.2, pa, (st.turning[7] as f32 / 10.0).min(1.0));
++    let (px, py, pr) = pot();
++    knob(buf, px, py, pr, pa, (st.turning[7] as f32 / 10.0).min(1.0));
+     // buttons: pressed sinks, LED tints the cap
+     for (name, id, x, y, w, h) in buttons() {
+         let down = st.down[id as usize];
+--- a/crates/fm1-web/src/lib.rs
++++ b/crates/fm1-web/src/lib.rs
+@@ -613,12 +613,28 @@
+ 
+ #[no_mangle]
+ pub extern "C" fn panel_width() -> u32 {
+-    if unsafe { PANEL_BOARD } == 1 { panel_smk::W as u32 } else { panel::W as u32 }
++    if unsafe { PANEL_BOARD } == 1 { panel_smk::W as u32 } else { panel::width() as u32 }
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn panel_height() -> u32 {
+-    if unsafe { PANEL_BOARD } == 1 { panel_smk::H as u32 } else { panel::H as u32 }
++    if unsafe { PANEL_BOARD } == 1 { panel_smk::H as u32 } else { panel::height() as u32 }
++}
++
++/// Set the FM-1 panel canvas size (0, 0 restores the design size). The panel spreads its
++/// controls to fill the larger canvas. The SMK-37 panel keeps its design size.
++#[no_mangle]
++pub extern "C" fn panel_resize(w: u32, h: u32) {
++    unsafe {
++        if PANEL_BOARD == 1 { return; }
++        if w == 0 || h == 0 {
++            panel::resize(panel::W, panel::H);
++        } else {
++            panel::resize(w as usize, h as usize);
++        }
++        PANEL_BASE = Vec::new();
++        PANEL_BUF = Vec::new();
++    }
+ }
+ 
+ /// Where the page writes the LCD frame (240*240 RGB565) before `panel_draw`.

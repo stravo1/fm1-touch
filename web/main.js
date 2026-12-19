@@ -68,6 +68,7 @@ let latency = params.get("latency") || stored("fm1.latency") || "interactive";
 
 const canvas = document.getElementById("panel");
 const ctx = canvas.getContext("2d");
+const stage = document.querySelector(".stage");
 const status = document.getElementById("status");
 const startBtn = document.getElementById("start");
 const fwSel = document.getElementById("fw");
@@ -102,22 +103,39 @@ const PITCH_REST = 535, MOD_REST = 629;
 const analog = new Uint16Array(23);
 analog[20] = PITCH_REST;
 analog[21] = MOD_REST;
+function layoutPanel() {
+  const fill = board === 0 && document.documentElement.hasAttribute("data-fill-screen");
+  if (fill) {
+    const bounds = canvas.getBoundingClientRect();
+    const aspect = bounds.width / Math.max(1, bounds.height);
+    const wide = aspect >= 1280 / 820;
+    const width = wide ? Math.round(820 * aspect) : 1280;
+    const height = wide ? 820 : Math.round(1280 / aspect);
+    ui.panel_resize?.(width, height);
+  } else {
+    ui.panel_resize?.(0, 0);
+  }
+  const nextW = ui.panel_width(), nextH = ui.panel_height();
+  if (nextW === W && nextH === H && canvas.width === nextW && canvas.height === nextH) return;
+  W = nextW;
+  H = nextH;
+  canvas.width = W;
+  canvas.height = H;
+  document.documentElement.style.setProperty("--aspect", String(W / H));
+  labels = null;
+}
 function setBoard(b) {
   if (b === board) return;
   board = b;
   ui.panel_board(b);
-  W = ui.panel_width();
-  H = ui.panel_height();
-  canvas.width = W;
-  canvas.height = H;
-  // the synth's width follows the room left below the header and the bar (index.html's canvas rule)
-  document.documentElement.style.setProperty("--aspect", String(W / H));
   document.documentElement.dataset.board = b ? "smk37" : "fm1";
+  layoutPanel();
   paintBody();
   down.fill(0);
   encClicks.fill(0);
-  labels = null;
 }
+document.addEventListener("fill-screen", layoutPanel);
+new ResizeObserver(layoutPanel).observe(stage);
 // the body color chosen in settings (accent.js): "rrggbb,rrggbb", the top and the bottom
 function paintBody() {
   const body = document.documentElement.dataset.body;
@@ -313,7 +331,6 @@ bankInput.addEventListener("change", async () => {
   bankName.textContent = file.name;
   if (node) boot();
 });
-const stage = document.querySelector(".stage");
 stage.addEventListener("dragover", (e) => { e.preventDefault(); });
 stage.addEventListener("drop", (e) => {
   e.preventDefault();

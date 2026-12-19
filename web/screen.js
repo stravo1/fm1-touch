@@ -1,10 +1,11 @@
-// The panel size: keep the instrument's shape, or stretch it to fill the whole screen.
+// The panel size: keep the instrument's shape, or spread its controls across the whole screen.
 import { Preference } from "./preferences.js";
 
 export const fillScreen = new Preference("fill-screen", false);
 
 export function applyFillScreen(root, value) {
   root.documentElement.toggleAttribute("data-fill-screen", value);
+  root.dispatchEvent?.(new Event("fill-screen"));
 }
 
 if (typeof document !== "undefined") {

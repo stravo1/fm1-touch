@@ -14,12 +14,16 @@ test("fill screen starts off and is kept", () => {
 });
 
 test("the root attribute follows the setting", () => {
-  const attributes = new Set();
-  const root = { documentElement: { toggleAttribute: (name, on) => on ? attributes.add(name) : attributes.delete(name) } };
+  const attributes = new Set(), heard = [];
+  const root = {
+    documentElement: { toggleAttribute: (name, on) => on ? attributes.add(name) : attributes.delete(name) },
+    dispatchEvent: () => heard.push("fill-screen"),
+  };
   applyFillScreen(root, true);
   assert.ok(attributes.has("data-fill-screen"));
   applyFillScreen(root, false);
   assert.equal(attributes.has("data-fill-screen"), false);
+  assert.deepEqual(heard, ["fill-screen", "fill-screen"]);
 });
 
 test("the setting is a preference", () => {

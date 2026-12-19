@@ -53,7 +53,7 @@ Settings has a row of colors. A color changes the body of the synth and the acce
 
 ## Screen
 
-**Fill screen** in settings stretches the panel to the whole screen. Turn it off to keep the
+**Fill screen** in settings spreads the controls across the whole screen. Turn it off to keep the
 instrument's shape. The browser keeps your choice.
 
 Links keep a setup, for example `?fw=mono2k&mhz=100`.
