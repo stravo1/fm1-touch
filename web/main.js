@@ -9,6 +9,7 @@ import { tryOutOf, loadTryOut } from "./tryout.js";
 import { hitNear, KnobDrag, TOUCH_SLOP, knobTravel, knobSensitivity, knobStep, potPerPx } from "./touch.js";
 import { haptics } from "./haptics.js";
 import { FM1_KEYS, TURN_CODES, KeyLabelLayer, controlBoxes, keyLabels } from "./keyboard.js";
+import "./screen.js";
 
 const CLOCKS = [60, 80, 100, 120, 160, 200, 240];
 // The device this page is for: the FM-1 (index.html) or the SMK-37 (smk37/index.html, <html

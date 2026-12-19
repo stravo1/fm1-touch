@@ -51,6 +51,11 @@ have not pressed Start, it reloads. If you are playing, it shows a **Reload** ba
 Settings has a row of colors. A color changes the body of the synth and the accent of the page.
 **Graphite** is the original gray body. The browser keeps your choice.
 
+## Screen
+
+**Fill screen** in settings stretches the panel to the whole screen. Turn it off to keep the
+instrument's shape. The browser keeps your choice.
+
 Links keep a setup, for example `?fw=mono2k&mhz=100`.
 
 ## How it is built
